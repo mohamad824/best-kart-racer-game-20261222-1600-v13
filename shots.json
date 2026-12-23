@@ -1,0 +1,9 @@
+{
+  "shots": [
+    { "name": "cover", "url": "http://localhost:8080/?shot=cover" },
+    { "name": "grid", "url": "http://localhost:8080/?shot=grid" },
+    { "name": "drift", "url": "http://localhost:8080/?shot=drift" },
+    { "name": "finish", "url": "http://localhost:8080/?shot=finish" }
+  ]
+}
+
