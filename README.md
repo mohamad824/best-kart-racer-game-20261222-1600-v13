@@ -1,5 +1,9 @@
 # SOLARIS SKYLINE GP
 
+[![make.fun · best-kart-racer-game-20261222-1600](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/mohamad824/best-kart-racer-game-20261222-1600-v13/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/mohamad824/best-kart-racer-game-20261222-1600-v13/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+
 Take the fast line above the city in an original 3D kart racer set on the elevated, golden-hour Solaris Heights circuit. Race three laps against eight distinctive drivers, chain drift boost tiers, and manage items while keeping an eye on boss rival Duchess Dynamo.
 
 ## How to play
@@ -55,3 +59,5 @@ Serve the `game` folder with any static server, or run the included serve script
 ## Licence
 
 MIT
+
+This game was entered in the [make.fun best kart racer competition](https://make.fun/bounty/best-kart-racer-game-20261222-1600).
