@@ -1,264 +1,271 @@
 (function () {
   'use strict';
 
-  var context = null;
-  var master = null;
-  var engineGain = null;
-  var engineFilter = null;
-  var engineOscA = null;
-  var engineOscB = null;
-  var noiseSource = null;
-  var noiseFilter = null;
-  var noiseGain = null;
-  var initialized = false;
-  var engineSpeed = 0;
-  var engineDrifting = false;
-
-  function safe(fn) {
-    try {
-      if (fn) fn();
-    } catch (e) {
-      // Audio is an optional enhancement; gameplay must remain available.
-    }
+  var root = typeof Solaris === 'object' && Solaris ? Solaris : (typeof window !== 'undefined' ? (window.Solaris = {}) : {});
+  if (typeof Solaris === 'undefined' && root) {
+    Solaris = root;
   }
 
-  function now() {
-    return context ? context.currentTime : 0;
-  }
+  var Audio = {
+    context: null,
+    master: null,
+    compressor: null,
+    noiseBuffer: null,
+    engineVoice: null,
+    driftVoice: null,
+    muted: false,
+    unlocked: false,
 
-  function setParam(param, value, duration) {
-    if (!param || !context) return;
-    var t = now();
-    safe(function () {
-      param.cancelScheduledValues(t);
-      param.setTargetAtTime(value, t, duration || 0.035);
-    });
-  }
+    // Context creation is deferred until the first trusted user gesture.
+    unlock: function () {
+      try {
+        if (!this.context) {
+          var Context = window.AudioContext || window.webkitAudioContext;
+          if (!Context) return;
+          this.context = new Context();
+          this.compressor = this.context.createDynamicsCompressor();
+          this.compressor.threshold.value = -20;
+          this.compressor.knee.value = 18;
+          this.compressor.ratio.value = 3;
+          this.compressor.attack.value = 0.012;
+          this.compressor.release.value = 0.22;
+          this.master = this.context.createGain();
+          this.master.gain.value = this.muted ? 0 : 0.5;
+          this.master.connect(this.compressor);
+          this.compressor.connect(this.context.destination);
+          this.makeNoiseBuffer();
+          this.makePersistentVoices();
+        }
+        if (this.context.state === 'suspended') this.context.resume();
+        this.unlocked = this.context.state === 'running';
+      } catch (error) {
+        this.unlocked = false;
+      }
+    },
 
-  function makeNoiseBuffer() {
-    var length = Math.max(1, Math.floor(context.sampleRate * 1.5));
-    var buffer = context.createBuffer(1, length, context.sampleRate);
-    var data = buffer.getChannelData(0);
-    var previous = 0;
-    for (var i = 0; i < length; i += 1) {
-      var white = Math.random() * 2 - 1;
-      previous = previous * 0.82 + white * 0.18;
-      data[i] = previous;
-    }
-    return buffer;
-  }
+    makeNoiseBuffer: function () {
+      var length = Math.max(1, Math.floor(this.context.sampleRate * 1.25));
+      var buffer = this.context.createBuffer(1, length, this.context.sampleRate);
+      var channel = buffer.getChannelData(0);
+      var seed = 0x51f15e;
+      for (var i = 0; i < length; i += 1) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        channel[i] = (seed / 4294967296) * 2 - 1;
+      }
+      this.noiseBuffer = buffer;
+    },
 
-  function init() {
-    if (initialized) {
-      safe(function () {
-        if (context && context.state === 'suspended') context.resume();
+    makePersistentVoices: function () {
+      var ctx = this.context;
+      var engine = { oscillators: [], gains: [], filter: ctx.createBiquadFilter(), output: ctx.createGain() };
+      engine.filter.type = 'lowpass';
+      engine.filter.frequency.value = 420;
+      engine.filter.Q.value = 0.7;
+      engine.output.gain.value = 0;
+      engine.filter.connect(engine.output);
+      engine.output.connect(this.master);
+      var specs = [
+        { type: 'sawtooth', frequency: 54, detune: -5, level: 0.34 },
+        { type: 'sawtooth', frequency: 54, detune: 5, level: 0.17 },
+        { type: 'sine', frequency: 27, detune: 0, level: 0.36 }
+      ];
+      specs.forEach(function (spec) {
+        var oscillator = ctx.createOscillator();
+        var gain = ctx.createGain();
+        oscillator.type = spec.type;
+        oscillator.frequency.value = spec.frequency;
+        oscillator.detune.value = spec.detune;
+        gain.gain.value = spec.level;
+        oscillator.connect(gain);
+        gain.connect(engine.filter);
+        oscillator.start();
+        engine.oscillators.push(oscillator);
+        engine.gains.push(gain);
       });
-      return;
+      this.engineVoice = engine;
+
+      var driftSource = ctx.createBufferSource();
+      driftSource.buffer = this.noiseBuffer;
+      driftSource.loop = true;
+      var driftFilter = ctx.createBiquadFilter();
+      driftFilter.type = 'bandpass';
+      driftFilter.frequency.value = 680;
+      driftFilter.Q.value = 1.2;
+      var driftGain = ctx.createGain();
+      driftGain.gain.value = 0;
+      driftSource.connect(driftFilter);
+      driftFilter.connect(driftGain);
+      driftGain.connect(this.master);
+      driftSource.start();
+      this.driftVoice = { source: driftSource, filter: driftFilter, gain: driftGain };
+    },
+
+    ready: function () {
+      return !!(this.context && this.master && this.context.state === 'running');
+    },
+
+    ramp: function (param, value, time) {
+      if (!this.ready() || !param) return;
+      var now = this.context.currentTime;
+      param.setTargetAtTime(value, now, time || 0.035);
+    },
+
+    startEngine: function () {
+      if (!this.ready() || !this.engineVoice) return;
+      this.ramp(this.engineVoice.output.gain, 0.48, 0.14);
+    },
+
+    stopEngine: function () {
+      if (!this.engineVoice) return;
+      this.ramp(this.engineVoice.output.gain, 0, 0.12);
+    },
+
+    engine: function (speedRatio, boosting, drifting) {
+      if (!this.ready() || !this.engineVoice || !this.driftVoice) return;
+      var speed = Math.max(0, Math.min(1.15, Number(speedRatio) || 0));
+      var pitch = 48 + speed * 94;
+      var overtone = boosting ? 1.32 : 1;
+      var now = this.context.currentTime;
+      this.engineVoice.oscillators[0].frequency.setTargetAtTime(pitch * overtone, now, 0.06);
+      this.engineVoice.oscillators[1].frequency.setTargetAtTime(pitch * overtone * 1.012, now, 0.06);
+      this.engineVoice.oscillators[2].frequency.setTargetAtTime(pitch * 0.5, now, 0.07);
+      this.engineVoice.filter.frequency.setTargetAtTime(260 + speed * 1250 + (boosting ? 520 : 0), now, 0.08);
+      this.engineVoice.gains[1].gain.setTargetAtTime(boosting ? 0.29 : 0.17, now, 0.08);
+      this.engineVoice.output.gain.setTargetAtTime(boosting ? 0.56 : 0.43, now, 0.09);
+      this.driftVoice.filter.frequency.setTargetAtTime(520 + speed * 820, now, 0.08);
+      this.driftVoice.gain.gain.setTargetAtTime(drifting ? 0.105 : 0, now, 0.07);
+    },
+
+    note: function (type, startFrequency, endFrequency, duration, gain, delay) {
+      if (!this.ready()) return;
+      try {
+        var ctx = this.context;
+        var start = ctx.currentTime + (delay || 0);
+        var oscillator = ctx.createOscillator();
+        var envelope = ctx.createGain();
+        oscillator.type = type || 'sine';
+        oscillator.frequency.setValueAtTime(Math.max(1, startFrequency), start);
+        oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, endFrequency), start + duration);
+        envelope.gain.setValueAtTime(0.0001, start);
+        envelope.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), start + Math.min(0.025, duration * 0.22));
+        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(envelope);
+        envelope.connect(this.master);
+        oscillator.start(start);
+        oscillator.stop(start + duration + 0.02);
+        oscillator.onended = function () { oscillator.disconnect(); envelope.disconnect(); };
+      } catch (error) {
+        return;
+      }
+    },
+    noiseBurst: function (duration, filterType, startFrequency, endFrequency, gain, delay) {
+      if (!this.ready() || !this.noiseBuffer) return;
+      try {
+        var ctx = this.context;
+        var start = ctx.currentTime + (delay || 0);
+        var source = ctx.createBufferSource();
+        var filter = ctx.createBiquadFilter();
+        var envelope = ctx.createGain();
+        source.buffer = this.noiseBuffer;
+        filter.type = filterType || 'bandpass';
+        filter.frequency.setValueAtTime(Math.max(20, startFrequency), start);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(20, endFrequency), start + duration);
+        filter.Q.value = filterType === 'lowpass' ? 0.65 : 1.1;
+        envelope.gain.setValueAtTime(0.0001, start);
+        envelope.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), start + Math.min(0.03, duration * 0.25));
+        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        source.connect(filter);
+        filter.connect(envelope);
+        envelope.connect(this.master);
+        source.start(start);
+        source.stop(start + duration + 0.03);
+        source.onended = function () { source.disconnect(); filter.disconnect(); envelope.disconnect(); };
+      } catch (error) {
+        return;
+      }
+    },
+
+    setMuted: function (value) {
+      this.muted = !!value;
+      if (!this.ready()) return;
+      this.ramp(this.master.gain, this.muted ? 0 : 0.5, 0.08);
+    },
+
+    driftTier: function (tier) {
+      var level = Math.max(1, Math.min(3, Math.floor(Number(tier) || 1)));
+      var base = 500 + level * 155;
+      this.note('triangle', base, base * 1.48, 0.19, 0.11, 0);
+      this.note('sine', base * 1.5, base * 1.9, 0.16, 0.045, 0.045);
+    },
+
+    boost: function (tier) {
+      var level = Math.max(1, Math.min(3, Math.floor(Number(tier) || 1)));
+      var intensity = 0.075 + level * 0.018;
+      this.noiseBurst(0.42, 'lowpass', 1700 + level * 300, 260, intensity, 0);
+      this.note('sawtooth', 210 + level * 55, 520 + level * 125, 0.36, 0.09 + level * 0.018, 0.025);
+    },
+
+    pickup: function () {
+      this.note('sine', 740, 990, 0.14, 0.1, 0);
+      this.note('sine', 990, 1480, 0.2, 0.085, 0.12);
+    },
+
+    useItem: function () {
+      this.noiseBurst(0.22, 'bandpass', 1200, 320, 0.07, 0);
+      this.note('square', 180, 360, 0.2, 0.055, 0.015);
+    },
+
+    hit: function () {
+      this.noiseBurst(0.19, 'lowpass', 760, 90, 0.17, 0);
+      this.note('sine', 145, 48, 0.24, 0.16, 0);
+    },
+
+    shieldUp: function () {
+      this.note('sine', 520, 620, 0.34, 0.07, 0);
+      this.note('sine', 780, 930, 0.36, 0.055, 0.035);
+      this.note('triangle', 1040, 1240, 0.31, 0.035, 0.07);
+    },
+
+    spinOut: function () {
+      this.note('sawtooth', 680, 95, 0.62, 0.095, 0);
+      this.note('sine', 510, 72, 0.58, 0.075, 0.025);
+    },
+
+    count: function (final) {
+      if (final) {
+        this.note('sine', 660, 990, 0.48, 0.13, 0);
+        this.note('sine', 990, 1320, 0.44, 0.07, 0.08);
+      } else {
+        this.note('triangle', 420, 420, 0.17, 0.095, 0);
+      }
+    },
+    finish: function (win) {
+      if (win) {
+        this.note('sine', 523, 523, 0.22, 0.09, 0);
+        this.note('sine', 659, 659, 0.22, 0.085, 0.14);
+        this.note('sine', 784, 784, 0.25, 0.09, 0.28);
+        this.note('sine', 1046, 1046, 0.42, 0.1, 0.42);
+      } else {
+        this.note('triangle', 520, 410, 0.25, 0.075, 0);
+        this.note('triangle', 410, 300, 0.3, 0.07, 0.2);
+      }
+    },
+
+    click: function () {
+      this.note('sine', 880, 620, 0.055, 0.035, 0);
+    },
+
+    lap: function () {
+      this.note('sine', 660, 660, 0.16, 0.075, 0);
+      this.note('sine', 880, 1040, 0.23, 0.075, 0.13);
+    },
+
+    finalLap: function () {
+      this.note('triangle', 740, 920, 0.15, 0.075, 0);
+      this.note('triangle', 920, 1120, 0.15, 0.08, 0.12);
+      this.note('sine', 1120, 1480, 0.24, 0.095, 0.24);
     }
-
-    safe(function () {
-      var AudioCtor = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtor) return;
-      context = new AudioCtor();
-
-      master = context.createGain();
-      master.gain.value = 0.24;
-      master.connect(context.destination);
-
-      engineFilter = context.createBiquadFilter();
-      engineFilter.type = 'lowpass';
-      engineFilter.frequency.value = 460;
-      engineFilter.Q.value = 0.65;
-      engineGain = context.createGain();
-      engineGain.gain.value = 0.0001;
-
-      engineOscA = context.createOscillator();
-      engineOscA.type = 'sawtooth';
-      engineOscA.frequency.value = 58;
-      engineOscB = context.createOscillator();
-      engineOscB.type = 'triangle';
-      engineOscB.frequency.value = 87;
-      var engineBVolume = context.createGain();
-      engineBVolume.gain.value = 0.28;
-
-      engineOscA.connect(engineFilter);
-      engineOscB.connect(engineBVolume);
-      engineBVolume.connect(engineFilter);
-      engineFilter.connect(engineGain);
-      engineGain.connect(master);
-      engineOscA.start();
-      engineOscB.start();
-
-      noiseFilter = context.createBiquadFilter();
-      noiseFilter.type = 'bandpass';
-      noiseFilter.frequency.value = 760;
-      noiseFilter.Q.value = 0.7;
-      noiseGain = context.createGain();
-      noiseGain.gain.value = 0.0001;
-      noiseSource = context.createBufferSource();
-      noiseSource.buffer = makeNoiseBuffer();
-      noiseSource.loop = true;
-      noiseSource.connect(noiseFilter);
-      noiseFilter.connect(noiseGain);
-      noiseGain.connect(master);
-      noiseSource.start();
-
-      initialized = true;
-      if (context.state === 'suspended') context.resume();
-    });
-  }
-
-  function engine(speed01, drifting) {
-    if (!initialized || !context) return;
-    var speed = Math.max(0, Math.min(1, Number(speed01) || 0));
-    engineSpeed = speed;
-    engineDrifting = !!drifting;
-    safe(function () {
-      var fundamental = 48 + speed * 142 + (engineDrifting ? 17 : 0);
-      setParam(engineOscA.frequency, fundamental, 0.06);
-      setParam(engineOscB.frequency, fundamental * 1.49, 0.06);
-      setParam(engineFilter.frequency, 260 + speed * 1100, 0.07);
-      setParam(engineGain.gain, 0.025 + speed * 0.075, 0.08);
-    });
-  }
-
-  function drift(on) {
-    if (!initialized || !context) return;
-    engineDrifting = !!on;
-    safe(function () {
-      setParam(noiseFilter.frequency, on ? 1050 : 640, 0.05);
-      setParam(noiseGain.gain, on ? 0.085 : 0.0001, 0.045);
-      setParam(engineFilter.frequency, 300 + engineSpeed * 850 + (on ? 190 : 0), 0.07);
-    });
-  }
-
-  function oneShot(type, startFrequency, endFrequency, duration, volume, wave) {
-    if (!initialized || !context) return;
-    safe(function () {
-      var t = now();
-      var osc = context.createOscillator();
-      var gain = context.createGain();
-      osc.type = wave || type || 'sine';
-      osc.frequency.setValueAtTime(Math.max(1, startFrequency), t);
-      if (endFrequency !== undefined) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(1, endFrequency), t + duration);
-      }
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), t + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-      osc.connect(gain);
-      gain.connect(master);
-      osc.start(t);
-      osc.stop(t + duration + 0.035);
-    });
-  }
-
-  function boost(tier) {
-    if (!initialized || !context) return;
-    var strength = Math.max(1, Math.min(3, Number(tier) || 1));
-    safe(function () {
-      var t = now();
-      var osc = context.createOscillator();
-      var filter = context.createBiquadFilter();
-      var gain = context.createGain();
-      osc.type = 'sawtooth';
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(260 + strength * 180, t);
-      filter.frequency.exponentialRampToValueAtTime(2400 + strength * 700, t + 0.42);
-      osc.frequency.setValueAtTime(95 + strength * 22, t);
-      osc.frequency.exponentialRampToValueAtTime(760 + strength * 150, t + 0.44);
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.11 + strength * 0.025, t + 0.045);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(master);
-      osc.start(t);
-      osc.stop(t + 0.62);
-    });
-  }
-
-  function item() {
-    oneShot('sine', 360, 720, 0.16, 0.09, 'sine');
-    if (!initialized || !context) return;
-    safe(function () {
-      var t = now() + 0.105;
-      var notes = [540, 810, 1080];
-      for (var i = 0; i < notes.length; i += 1) {
-        var osc = context.createOscillator();
-        var gain = context.createGain();
-        osc.type = 'triangle';
-        osc.frequency.value = notes[i];
-        gain.gain.setValueAtTime(0.0001, t + i * 0.075);
-        gain.gain.exponentialRampToValueAtTime(0.055, t + i * 0.075 + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.075 + 0.11);
-        osc.connect(gain);
-        gain.connect(master);
-        osc.start(t + i * 0.075);
-        osc.stop(t + i * 0.075 + 0.13);
-      }
-    });
-  }
-
-  function hit() {
-    if (!initialized || !context) return;
-    safe(function () {
-      var t = now();
-      var osc = context.createOscillator();
-      var gain = context.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(125, t);
-      osc.frequency.exponentialRampToValueAtTime(42, t + 0.2);
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.22, t + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-      osc.connect(gain);
-      gain.connect(master);
-      osc.start(t);
-      osc.stop(t + 0.27);
-    });
-  }
-
-  function countdown(final) {
-    oneShot('sine', final ? 880 : 560, final ? 1320 : 650, final ? 0.3 : 0.16, 0.12, 'sine');
-  }
-
-  function finish(win) {
-    if (!initialized || !context) return;
-    safe(function () {
-      var notes = win ? [523.25, 659.25, 783.99, 1046.5] : [392, 349.23, 293.66];
-      var spacing = win ? 0.16 : 0.21;
-      var base = now();
-      for (var i = 0; i < notes.length; i += 1) {
-        var osc = context.createOscillator();
-        var gain = context.createGain();
-        var t = base + i * spacing;
-        osc.type = 'triangle';
-        osc.frequency.value = notes[i];
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.09, t + 0.018);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + spacing * 1.45);
-        osc.connect(gain);
-        gain.connect(master);
-        osc.start(t);
-        osc.stop(t + spacing * 1.5);
-      }
-    });
-  }
-
-  function click() {
-    oneShot('sine', 660, 520, 0.07, 0.045, 'sine');
-  }
-
-  window.SolarisAudio = {
-    init: init,
-    engine: engine,
-    drift: drift,
-    boost: boost,
-    item: item,
-    hit: hit,
-    countdown: countdown,
-    finish: finish,
-    click: click
   };
-}());
+
+  root.Audio = Audio;
+})();

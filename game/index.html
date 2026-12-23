@@ -2,117 +2,26 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-  <meta name="theme-color" content="#14243a">
-  <meta name="description" content="Solaris Skyline GP — race eight silhouettes through the golden-hour city.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="An original 3D kart racer with eight distinct racers on an elevated golden-hour city circuit.">
+  <meta name="theme-color" content="#101a36">
   <title>SOLARIS SKYLINE GP</title>
   <link rel="stylesheet" href="src/style.css">
+  <style>
+    #loading { background: #101a36; }
+  </style>
 </head>
 <body>
-  <main id="game" aria-label="Solaris Skyline GP">
-    <section id="title-screen" class="screen" aria-labelledby="game-title">
-      <div class="title-content">
-        <div class="eyebrow">THE SUNSPIRE CUP · CITY CIRCUIT</div>
-        <h1 id="game-title">SOLARIS <span>SKYLINE</span> GP</h1>
-        <p class="subtitle">SOLARIS HEIGHTS · 3 LAPS · 8 RACERS</p>
-        <p class="tagline">Out-drift Duchess Dynamo and steal the Sunspire Cup!</p>
-        <button id="start-race" type="button">START RACE <span aria-hidden="true">›</span></button>
-        <p class="controls-line">WASD / ARROWS DRIVE <b>·</b> SHIFT DRIFT <b>·</b> SPACE ITEM <b>·</b> P PAUSE <b>·</b> R RESTART <b>·</b> Q QUALITY</p>
-        <div class="roster-strip" aria-label="Racers">
-          <span>07 EMBER</span><span>01 DUCHESS</span><span>03 TEMPEST</span><span>08 BRUISER</span>
-          <span>13 PHANTOM</span><span>05 SUNNY</span><span>09 VOLTAGE</span><span>66 RUSTBUCKET</span>
-        </div>
-      </div>
-    </section>
-
-    <section id="hud" aria-label="Race information">
-      <div id="lap-panel" class="panel left-panel">
-        <div class="panel-heading"><span class="live-dot"></span> RACE DATA</div>
-        <div class="lap-line"><span class="label">LAP</span><strong><span id="lap-value">1</span><i> / </i><span id="laps-total">3</span></strong></div>
-        <div class="data-row"><span>TIME</span><strong id="time-value">0:00.00</strong></div>
-        <div class="data-row"><span>BEST</span><strong id="best-value">--:--.--</strong></div>
-      </div>
-
-      <div id="minimap-wrap" class="panel left-panel">
-        <div class="panel-heading">CIRCUIT <span class="mini-note">SOLARIS HEIGHTS</span></div>
-        <canvas id="minimap" width="300" height="220" aria-label="Circuit map"></canvas>
-      </div>
-
-      <div id="item-slot" class="panel left-panel" aria-live="polite">
-        <span class="item-icon" aria-hidden="true">✦</span>
-        <span class="item-copy"><small>ITEM</small><strong id="item-name">READY</strong></span>
-        <span class="item-key">SPACE</span>
-      </div>
-
-      <div id="position-panel" class="panel">
-        <div class="position-top"><span class="live-dot"></span> POSITION</div>
-        <div id="position">1<span class="position-suffix">ST</span></div>
-        <div id="gap-line">OF 8 RACERS · 0.8s TO DUCHESS</div>
-      </div>
-
-      <div id="rival-watch" class="panel">
-        <div class="rival-heading"><span class="rival-eye">◉</span> RIVAL WATCH</div>
-        <div class="rival-name">DUCHESS <b>DYNAMO</b></div>
-        <div class="rival-detail"><span id="rival-position">P2</span><span id="rival-gap">0.8s AHEAD</span></div>
-        <div class="rival-meter"><i id="rival-meter-fill"></i></div>
-      </div>
-
-      <div id="speedo" class="panel" aria-label="Speed">
-        <div class="speedo-caption">SPEED</div>
-        <div class="speedo-arc"></div>
-        <div class="speedo-ticks" aria-hidden="true"></div>
-        <div id="speed-needle" aria-hidden="true"></div>
-        <div id="speed-num">000</div>
-        <div id="speed-unit">km/h</div>
-      </div>
-
-      <div id="drift-wrap" class="panel" aria-label="Drift charge">
-        <div class="drift-head"><span>DRIFT CHARGE</span><span id="drift-label"></span></div>
-        <div class="drift-track">
-          <div id="drift-fill"></div>
-          <i class="drift-tick tick-one"></i><i class="drift-tick tick-two"></i><i class="drift-tick tick-three"></i>
-        </div>
-        <div class="drift-foot"><span>HOLD SHIFT</span><span>RELEASE TO BOOST</span></div>
-      </div>
-    </section>
-
-    <div id="banner" role="status" aria-live="polite"></div>
-    <div id="countdown" aria-live="assertive">
-      <div class="countdown-lights"><i class="cd-light"></i><i class="cd-light"></i><i class="cd-light"></i></div>
-      <div id="countdown-text"></div>
-    </div>
-
-    <div id="quality-label">QUALITY MEDIUM · Q</div>
-    <div id="vignette" aria-hidden="true"></div>
-    <div id="grade" aria-hidden="true"></div>
-    <div id="speed-lines" aria-hidden="true"></div>
-
-    <section id="finish-screen" class="screen" aria-live="assertive">
-      <div class="finish-card">
-        <div class="finish-kicker">SUNSPIRE CUP · SOLARIS HEIGHTS</div>
-        <div id="finish-pos">1ST</div>
-        <h2 id="finish-title">CHAMPION</h2>
-        <p id="finish-sub">The skyline is yours.</p>
-        <div class="finish-sun" aria-hidden="true">✦</div>
-        <div class="finish-hint">PRESS R TO RACE AGAIN</div>
-      </div>
-    </section>
-
-    <section id="pause-screen" class="screen" aria-live="polite">
-      <div class="pause-card">
-        <div class="pause-mark">Ⅱ</div>
-        <h2>RACE PAUSED</h2>
-        <p>TAKE A BREATH. THE SUN ISN’T GOING ANYWHERE.</p>
-        <div class="pause-hint">PRESS P TO RESUME</div>
-      </div>
-    </section>
+  <main id="game" aria-label="Solaris Skyline GP race">
+    <div id="hud" aria-live="polite"></div>
+    <div id="loading" role="status">Warming up the grid…</div>
   </main>
-
+  <noscript>Solaris Skyline GP needs JavaScript enabled to race.</noscript>
   <script src="vendor/three.min.js"></script>
-  <script src="src/karts.js"></script>
-  <script src="src/world.js"></script>
-  <script src="src/hud.js"></script>
   <script src="src/audio.js"></script>
+  <script src="src/world.js"></script>
+  <script src="src/karts.js"></script>
+  <script src="src/hud.js"></script>
   <script src="src/race.js"></script>
   <script src="src/main.js"></script>
 </body>
